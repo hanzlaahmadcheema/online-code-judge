@@ -1,0 +1,54 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-8.3.4, pluggy-1.7.0 -- /usr/local/bin/python3.12
+cachedir: .pytest_cache
+rootdir: /app
+configfile: pytest.ini
+testpaths: tests
+plugins: cov-6.0.0, anyio-4.16.0, asyncio-0.25.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None
+collecting ... collected 9 items
+
+tests/test_integration_rbac_and_leak.py::test_rbac_hidden_leak_and_e2e_journey PASSED [ 11%]
+tests/test_sandbox_and_seed.py::test_seed_idempotency PASSED             [ 22%]
+tests/test_sandbox_and_seed.py::test_execution_engine_verdicts_python_and_cpp PASSED [ 33%]
+tests/test_sandbox_and_seed.py::test_malicious_submissions_contained PASSED [ 44%]
+tests/test_unit_judge.py::test_output_comparison_modes PASSED            [ 55%]
+tests/test_unit_judge.py::test_verdict_aggregation PASSED                [ 66%]
+tests/test_unit_judge.py::test_scoring_modes_and_weights PASSED          [ 77%]
+tests/test_unit_judge.py::test_ai_judge_mocked_responses_and_injection PASSED [ 88%]
+tests/test_unit_judge.py::test_email_service_with_fake_transport PASSED  [100%]
+
+=============================== warnings summary ===============================
+../usr/local/lib/python3.12/site-packages/starlette/testclient.py:40
+  /usr/local/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+app/models.py:91
+  /app/app/models.py:91: PytestCollectionWarning: cannot collect test class 'TestCase' because it has a __init__ constructor (from: tests/test_integration_rbac_and_leak.py)
+    class TestCase(Base):
+
+app/models.py:91
+  /app/app/models.py:91: PytestCollectionWarning: cannot collect test class 'TestCase' because it has a __init__ constructor (from: tests/test_sandbox_and_seed.py)
+    class TestCase(Base):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+
+---------- coverage: platform linux, python 3.12.16-final-0 ----------
+Name                   Stmts   Miss  Cover   Missing
+----------------------------------------------------
+app/__init__.py            0      0   100%
+app/ai_judge.py           97     36    63%   20, 68-70, 77-79, 81-84, 109-122, 131, 143, 153, 158-187
+app/config.py             28      0   100%
+app/db.py                 12      4    67%   15-19
+app/email_service.py      45     10    78%   12-22
+app/judge_core.py         63      6    90%   36, 46, 51, 68, 96, 98
+app/main.py              407    202    50%   80-99, 110-116, 121, 133, 137, 144-145, 159, 171, 182, 194-221, 226-238, 243, 248-261, 268, 278-291, 296-298, 304-309, 335, 338, 358-364, 369-375, 386-393, 399-402, 459-462, 469-485, 492-509, 524-537, 572, 586-594, 605-614, 620-628, 639-645, 657, 672, 676, 729-750, 755-782, 791, 794, 816
+app/models.py            169      0   100%
+app/queue.py              19     12    37%   9, 13-14, 18-22, 26-29
+app/security.py           71     19    73%   29-30, 40-41, 45, 51-53, 57-60, 65-67, 73, 76, 79, 85
+app/seed.py               90     14    84%   269, 451-459, 463-467
+app/worker.py            108     31    71%   56, 60-63, 70, 91-93, 99, 123, 125, 167-170, 180-184, 188-199, 203
+----------------------------------------------------
+TOTAL                   1109    334    70%
+
+======================== 9 passed, 3 warnings in 18.41s ========================

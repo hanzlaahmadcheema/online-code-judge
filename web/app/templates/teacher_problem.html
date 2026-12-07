@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}{{ problem.title }} — Manage Problem{% endblock %}
+{% block content %}
+<p><a href="/teacher">&larr; Back to Teacher Portal</a></p>
+<div class="card">
+  <h2>{{ problem.title }} <span class="badge {{ 'badge-ok' if problem.status == 'published' else 'badge-warn' }}">{{ problem.status }}</span></h2>
+  <p>{{ problem.statement }}</p>
+  {% if ref_msg %}<div class="alert alert-ok">{{ ref_msg }}</div>{% endif %}
+  <div style="display:flex;gap:10px;flex-wrap:wrap;">
+    <form method="post" action="/teacher/problems/{{ problem.id }}/verify-reference" style="margin:0;">
+      <button type="submit" class="btn btn-ok">Run Reference Solution & Publish</button>
+    </form>
+    <form method="post" action="/teacher/problems/{{ problem.id }}/ai-suggest-cases" style="margin:0;">
+      <button type="submit" class="btn">AI Test Case Assistant</button>
+    </form>
+  </div>
+</div>
+
+{% if suggestions %}
+<div class="card">
+  <h3>AI-Proposed Edge Cases (Outputs Computed by Reference Solution)</h3>
+  <table>
+    <thead><tr><th>Proposed Input</th><th>Reference Output</th><th>Explanation</th><th>Approve</th></tr></thead>
+    <tbody>
+      {% for sg in suggestions %}
+      <tr>
+        <td><pre>{{ sg.input_data }}</pre></td>
+        <td><pre>{{ sg.expected_output }}</pre></td>
+        <td>{{ sg.explanation }}</td>
+        <td>
+          <form method="post" action="/teacher/problems/{{ problem.id }}/approve-case">
+            <input type="hidden" name="input_data" value="{{ sg.input_data }}">
+            <input type="hidden" name="expected_output" value="{{ sg.expected_output }}">
+            <input type="hidden" name="explanation" value="{{ sg.explanation }}">
+            <label style="display:inline-flex;gap:4px;align-items:center;"><input type="checkbox" name="is_public" style="width:auto;margin:0;"> Public</label>
+            <button type="submit" class="btn btn-sm btn-ok">Add Case</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3>Test Cases ({{ problem.test_cases|length }})</h3>
+  <table>
+    <thead><tr><th>ID</th><th>Visibility</th><th>Input</th><th>Expected Output</th></tr></thead>
+    <tbody>
+      {% for tc in problem.test_cases %}
+      <tr>
+        <td>#{{ tc.id }}</td>
+        <td><span class="badge {{ 'badge-ok' if tc.is_public else 'badge-warn' }}">{{ 'Public' if tc.is_public else 'Hidden' }}</span></td>
+        <td><pre>{{ tc.input_data }}</pre></td>
+        <td><pre>{{ tc.expected_output }}</pre></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

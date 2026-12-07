@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard — CodeJudge{% endblock %}
+{% block content %}
+<h1>Admin Dashboard</h1>
+
+<div class="grid-4" style="margin-bottom:20px;">
+  <div class="card"><strong>Queued</strong><div style="font-size:1.6rem;">{{ queue_counts.get('queued', 0) }} (Redis: {{ redis_depth }})</div></div>
+  <div class="card"><strong>Running</strong><div style="font-size:1.6rem;">{{ queue_counts.get('running', 0) }}</div></div>
+  <div class="card"><strong>Completed</strong><div style="font-size:1.6rem;">{{ queue_counts.get('done', 0) }}</div></div>
+  <div class="card"><strong>Failed</strong><div style="font-size:1.6rem;">{{ queue_counts.get('failed', 0) }}</div></div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <h3>Create Teacher / Student Account</h3>
+    <form method="post" action="/admin/users">
+      <label>Full Name</label><input name="full_name" required>
+      <label>Email</label><input name="email" type="email" required>
+      <label>Roll / Faculty ID</label><input name="roll_number">
+      <label>Role</label>
+      <select name="role">
+        <option value="teacher">Teacher (Judge)</option>
+        <option value="student">Student</option>
+      </select>
+      <label>Initial Password</label><input name="password" type="password" minlength="6" required>
+      <button type="submit" class="btn">Create Account</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h3>Platform Settings</h3>
+    {% if settings %}
+    <form method="post" action="/admin/settings">
+      <label>Max Time Limit (ms)</label>
+      <input name="max_time_limit_ms" type="number" value="{{ settings.max_time_limit_ms }}" required>
+      <label>Max Memory Limit (MB)</label>
+      <input name="max_memory_limit_mb" type="number" value="{{ settings.max_memory_limit_mb }}" required>
+      <label style="display:flex;align-items:center;gap:8px;">
+        <input name="ai_enabled" type="checkbox" style="width:auto;margin:0;" {% if settings.ai_enabled %}checked{% endif %}>
+        Enable AI Judge & Test Case Assistant
+      </label>
+      <button type="submit" class="btn" style="margin-top:12px;">Save Settings</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h3>User Accounts ({{ users|length }})</h3>
+  <table>
+    <thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for u in users %}
+      <tr>
+        <td>{{ u.id }}</td>
+        <td>{{ u.full_name }} {% if u.roll_number %}({{ u.roll_number }}){% endif %}</td>
+        <td>{{ u.email }}</td>
+        <td>{{ u.role }}</td>
+        <td>
+          <span class="badge {{ 'badge-ok' if u.is_active else 'badge-err' }}">{{ 'Active' if u.is_active else 'Inactive' }}</span>
+          {% if not u.is_verified %}<span class="badge badge-warn">Unverified</span>{% endif %}
+        </td>
+        <td>
+          {% if u.id != user.id %}
+          <form method="post" action="/admin/users/{{ u.id }}/toggle" style="display:inline;">
+            <button type="submit" class="btn btn-sm btn-ghost">{{ 'Deactivate' if u.is_active else 'Activate' }}</button>
+          </form>
+          <form method="post" action="/admin/users/{{ u.id }}/delete" style="display:inline;" onsubmit="return confirm('Delete user {{ u.email }}?')">
+            <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h3>Recent Audit Log</h3>
+  <table>
+    <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead>
+    <tbody>
+      {% for a in audits %}
+      <tr><td>{{ a.created_at }}</td><td>{{ a.actor_id }}</td><td>{{ a.action }}</td><td>{{ a.target }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

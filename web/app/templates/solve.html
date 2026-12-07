@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Solve: {{ problem.title }} — CodeJudge{% endblock %}
+{% block content %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+  <div>
+    <strong>{{ exam.title }}</strong> ·
+    {% for tp in test_problems %}
+      <a href="/student/tests/{{ exam.id }}/solve/{{ tp.id }}" class="btn btn-sm {{ '' if tp.id == problem.id else 'btn-ghost' }}">{{ loop.index }}. {{ tp.title }}</a>
+    {% endfor %}
+  </div>
+  <div class="badge badge-warn" style="font-size:0.95rem;">Time Left: <span id="timer">--:--</span></div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <h2>{{ problem.title }}</h2>
+    <p><span class="badge badge-ok">{{ problem.difficulty }}</span> · Time: {{ problem.time_limit_ms }}ms · Memory: {{ problem.memory_limit_mb }}MB · Marks: {{ problem.marks }}</p>
+    <p>{{ problem.statement }}</p>
+    <h4>Input Format</h4><p>{{ problem.input_format }}</p>
+    <h4>Output Format</h4><p>{{ problem.output_format }}</p>
+    <h4>Constraints</h4><p><code>{{ problem.constraints }}</code></p>
+    <h4>Public Examples</h4>
+    {% for tc in public_cases %}
+    <div style="margin-bottom:10px;">
+      <strong>Example {{ loop.index }}</strong>
+      <div class="grid-2">
+        <div><small>Input</small><pre>{{ tc.input_data }}</pre></div>
+        <div><small>Expected Output</small><pre>{{ tc.expected_output }}</pre></div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <div style="width:180px;">
+        <label for="lang">Language</label>
+        <select id="lang" style="margin-bottom:0;">
+          {% for l in exam.allowed_languages %}
+          <option value="{{ l }}">{{ l|upper }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <small id="autosave-status" style="color:var(--muted);">Autosave ready</small>
+    </div>
+
+    <textarea id="editor" class="code" rows="16" spellcheck="false"></textarea>
+
+    <div style="display:flex;gap:10px;margin-bottom:14px;">
+      <button type="button" id="run-btn" class="btn btn-ghost">Run Public Tests</button>
+      <button type="button" id="submit-btn" class="btn btn-ok">Submit Solution</button>
+    </div>
+
+    <div id="output-box" class="card" style="background:#f8fafc;display:none;"></div>
+
+    <h4>Submission History</h4>
+    <table>
+      <thead><tr><th>ID</th><th>Lang</th><th>Verdict</th><th>Passed</th></tr></thead>
+      <tbody id="history-body">
+        {% for h in history %}
+        <tr><td>#{{ h.id }}</td><td>{{ h.language }}</td><td>{{ h.verdict }}</td><td>{{ h.passed_count }}/{{ h.total_count }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const starters = {{ problem.starter_code | tojson }};
+const drafts = {{ drafts | tojson }};
+const testId = {{ exam.id }};
+const problemId = {{ problem.id }};
+let remaining = {{ remaining_sec }};
+
+const langEl = document.getElementById('lang');
+const editorEl = document.getElementById('editor');
+const outEl = document.getElementById('output-box');
+const saveEl = document.getElementById('autosave-status');
+
+function loadCodeForLang() {
+  const l = langEl.value;
+  editorEl.value = drafts[l] !== undefined ? drafts[l] : (starters[l] || '');
+}
+langEl.addEventListener('change', loadCodeForLang);
+loadCodeForLang();
+
+// Countdown timer
+const timerEl = document.getElementById('timer');
+function tick() {
+  const m = Math.floor(remaining / 60);
+  const s = remaining % 60;
+  timerEl.textContent = String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
+  if (remaining > 0) remaining--;
+}
+tick();
+setInterval(tick, 1000);
+
+// Autosave
+let saveTimer = null;
+editorEl.addEventListener('input', () => {
+  drafts[langEl.value] = editorEl.value;
+  clearTimeout(saveTimer);
+  saveEl.textContent = 'Saving...';
+  saveTimer = setTimeout(async () => {
+    await fetch('/api/student/draft', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ test_id: testId, problem_id: problemId, language: langEl.value, source_code: editorEl.value })
+    });
+    saveEl.textContent = 'Saved';
+  }, 600);
+});
+
+document.getElementById('run-btn').addEventListener('click', async () => {
+  outEl.style.display = 'block';
+  outEl.innerHTML = 'Running public test cases...';
+  const r = await fetch('/api/student/run', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ test_id: testId, problem_id: problemId, language: langEl.value, source_code: editorEl.value })
+  });
+  const data = await r.json();
+  outEl.innerHTML = '<h4>Public Run Results</h4>' + data.results.map(c =>
+    `<div style="margin-bottom:8px;"><strong>Case ${c.case_number}: ${c.verdict}</strong> (${c.duration_ms}ms)<pre>Out: ${c.actual_output}\nErr: ${c.stderr}</pre></div>`
+  ).join('');
+});
+
+document.getElementById('submit-btn').addEventListener('click', async () => {
+  outEl.style.display = 'block';
+  outEl.innerHTML = 'Submitting to judge queue...';
+  const r = await fetch('/api/student/submit', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ test_id: testId, problem_id: problemId, language: langEl.value, source_code: editorEl.value })
+  });
+  const data = await r.json();
+  const subId = data.submission_id;
+  const poll = setInterval(async () => {
+    const sr = await fetch(`/api/student/submissions/${subId}`);
+    const s = await sr.json();
+    if (s.status === 'done' || s.status === 'failed') {
+      clearInterval(poll);
+      outEl.innerHTML = `<h4>Verdict: ${s.verdict} (${s.passed_count}/${s.total_count} passed)</h4>` +
+        s.cases.map((c, idx) =>
+          `<div>${c.is_public ? 'Public' : 'Hidden'} Case #${idx+1}: <strong>${c.verdict}</strong> (${c.duration_ms}ms)</div>`
+        ).join('');
+    } else {
+      outEl.innerHTML = `Submission #${subId}: ${s.status}...`;
+    }
+  }, 1000);
+});
+</script>
+{% endblock %}

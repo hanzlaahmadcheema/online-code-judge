@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% set user = none %}
+{% block title %}Register — CodeJudge{% endblock %}
+{% block content %}
+<div class="card" style="max-width:460px;margin:40px auto;">
+  <h2>Student Registration</h2>
+  {% if error %}<div class="alert alert-err">{{ error }}</div>{% endif %}
+  <form method="post" action="/register">
+    <label>Full Name</label>
+    <input name="full_name" required>
+    <label>Roll / SAP ID</label>
+    <input name="roll_number" placeholder="e.g. 61002">
+    <label>Email</label>
+    <input name="email" type="email" required>
+    <label>Password</label>
+    <input name="password" type="password" minlength="6" required>
+    <button type="submit" class="btn" style="width:100%;">Create Account</button>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,95 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-codejudge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-codejudge_dev_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-codejudge}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-codejudge} -d ${POSTGRES_DB:-codejudge}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8025/api/v1/info"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  sandbox-base:
+    build: ./sandbox
+    image: ${SANDBOX_IMAGE:-codejudge-sandbox:latest}
+    command: ["true"]
+
+  runner:
+    build: ./runner
+    restart: unless-stopped
+    depends_on:
+      sandbox-base:
+        condition: service_completed_successfully
+    environment:
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-codejudge-sandbox:latest}
+      MAX_OUTPUT_BYTES: ${MAX_OUTPUT_BYTES:-65536}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      runner:
+        condition: service_healthy
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build: ./web
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      runner:
+        condition: service_healthy
+    env_file:
+      - .env
+    command: ["python", "-m", "app.worker"]
+
+volumes:
+  pgdata:

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Student Portal — CodeJudge{% endblock %}
+{% block content %}
+<h1>Student Portal</h1>
+
+<div class="grid-2">
+  <div class="card">
+    <h3>Join a Test with Access Code</h3>
+    {% if error %}<div class="alert alert-err">{{ error }}</div>{% endif %}
+    <form method="post" action="/student/join">
+      <label>Access Code</label>
+      <input name="access_code" required placeholder="e.g. CS3883-MID">
+      <button type="submit" class="btn">Join & Start Solving</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h3>My Enrolled Tests</h3>
+    {% if tests %}
+      {% for t in tests %}
+      <div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <strong>{{ t.title }}</strong><br>
+          <small>Duration: {{ t.duration_minutes }} min · Scoring: {{ t.scoring_mode }}</small>
+        </div>
+        {% if t.test_problems %}
+        <a class="btn btn-sm" href="/student/tests/{{ t.id }}/solve/{{ t.test_problems[0].problem_id }}">Open Solve View</a>
+        {% endif %}
+      </div>
+      {% endfor %}
+    {% else %}
+      <p>No tests joined yet. Enter an access code on the left.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h3>My Recent Submissions</h3>
+  <table>
+    <thead><tr><th>ID</th><th>Problem</th><th>Lang</th><th>Verdict</th><th>Passed</th><th>Score</th></tr></thead>
+    <tbody>
+      {% for s in submissions %}
+      <tr>
+        <td>#{{ s.id }}</td>
+        <td>{{ s.problem.title if s.problem else s.problem_id }}</td>
+        <td>{{ s.language }}</td>
+        <td><span class="badge {{ 'badge-ok' if s.verdict == 'Accepted' else 'badge-err' }}">{{ s.verdict }}</span></td>
+        <td>{{ s.passed_count }}/{{ s.total_count }}</td>
+        <td>{{ s.final_score if (s.test_id and s.problem) else 'Pending Release' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

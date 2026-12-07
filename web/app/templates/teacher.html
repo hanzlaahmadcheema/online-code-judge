@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}Teacher / Judge Portal — CodeJudge{% endblock %}
+{% block content %}
+<h1>Teacher / Judge Portal</h1>
+
+<div class="grid-2">
+  <div class="card">
+    <h3>Create Coding Problem</h3>
+    <form method="post" action="/teacher/problems">
+      <label>Title</label><input name="title" required placeholder="Two Sum">
+      <label>Slug</label><input name="slug" required placeholder="two-sum">
+      <label>Statement</label><textarea name="statement" rows="3" required></textarea>
+      <div class="grid-2">
+        <div><label>Difficulty</label><select name="difficulty"><option>Easy</option><option>Medium</option><option>Hard</option></select></div>
+        <div><label>Marks</label><input name="marks" type="number" value="100"></div>
+      </div>
+      <label>Reference Language</label>
+      <select name="reference_language"><option value="python">Python</option><option value="cpp">C++</option><option value="c">C</option><option value="java">Java</option></select>
+      <label>Reference Solution</label><textarea name="reference_solution" class="code" rows="4" required></textarea>
+      <div class="grid-2">
+        <div><label>Public Input</label><textarea name="public_input" rows="2" required></textarea></div>
+        <div><label>Public Expected</label><textarea name="public_expected" rows="2" required></textarea></div>
+      </div>
+      <div class="grid-2">
+        <div><label>Hidden Input</label><textarea name="hidden_input" rows="2" required></textarea></div>
+        <div><label>Hidden Expected</label><textarea name="hidden_expected" rows="2" required></textarea></div>
+      </div>
+      <button type="submit" class="btn">Save Draft Problem</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h3>Create Test (Assessment)</h3>
+    <form method="post" action="/teacher/tests">
+      <label>Test Title</label><input name="title" required placeholder="Lab Quiz 1">
+      <label>Access Code</label><input name="access_code" required placeholder="QUIZ-101">
+      <div class="grid-2">
+        <div><label>Duration (minutes)</label><input name="duration_minutes" type="number" value="60"></div>
+        <div><label>Scoring Mode</label><select name="scoring_mode"><option value="partial">Partial</option><option value="all_or_nothing">All or Nothing</option></select></div>
+      </div>
+      <label>Select Problems</label>
+      <select name="problem_ids" multiple size="5" required>
+        {% for p in problems %}
+        <option value="{{ p.id }}">{{ p.title }} ({{ p.status }})</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn">Create Test</button>
+    </form>
+
+    <h3 style="margin-top:24px;">Active Tests</h3>
+    <table>
+      <thead><tr><th>Title</th><th>Code</th><th>Released</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for t in tests %}
+        <tr>
+          <td>{{ t.title }}</td>
+          <td><code>{{ t.access_code }}</code></td>
+          <td><span class="badge {{ 'badge-ok' if t.results_released else 'badge-warn' }}">{{ 'Released' if t.results_released else 'Pending' }}</span></td>
+          <td>
+            {% if not t.results_released %}
+            <form method="post" action="/teacher/tests/{{ t.id }}/release" style="margin:0;">
+              <button type="submit" class="btn btn-sm btn-ok">Release Results</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Problems ({{ problems|length }})</h3>
+  <table>
+    <thead><tr><th>ID</th><th>Title</th><th>Difficulty</th><th>Ref Verified</th><th>Status</th><th>Manage</th></tr></thead>
+    <tbody>
+      {% for p in problems %}
+      <tr>
+        <td>{{ p.id }}</td>
+        <td>{{ p.title }}</td>
+        <td>{{ p.difficulty }}</td>
+        <td>{{ 'Yes' if p.reference_verified else 'No' }}</td>
+        <td><span class="badge {{ 'badge-ok' if p.status == 'published' else 'badge-warn' }}">{{ p.status }}</span></td>
+        <td><a class="btn btn-sm btn-ghost" href="/teacher/problems/{{ p.id }}">Test Cases & Reference</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h3>Recent Submissions & AI Judge Assessments</h3>
+  <table>
+    <thead><tr><th>ID</th><th>Student</th><th>Problem</th><th>Lang</th><th>Verdict</th><th>Score</th><th>AI Judge</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for s in submissions %}
+      <tr>
+        <td>#{{ s.id }}</td>
+        <td>{{ s.student.full_name if s.student else s.student_id }}</td>
+        <td>{{ s.problem.title if s.problem else s.problem_id }}</td>
+        <td>{{ s.language }}</td>
+        <td>
+          <span class="badge {{ 'badge-ok' if s.verdict == 'Accepted' else 'badge-err' }}">{{ s.verdict }}</span>
+          ({{ s.passed_count }}/{{ s.total_count }})
+          {% if s.flagged_for_review %}<span class="badge badge-warn">Flagged</span>{% endif %}
+        </td>
+        <td>{{ s.final_score }}</td>
+        <td style="max-width:260px;font-size:0.82rem;">
+          {% if s.ai_assessment %}
+            <strong>{{ s.ai_assessment.assessment }}</strong> ({{ s.ai_score }})<br>
+            {{ s.ai_assessment.reasoning }}
+          {% else %}
+            {{ s.ai_status }}
+          {% endif %}
+        </td>
+        <td>
+          <form method="post" action="/teacher/submissions/{{ s.id }}/rejudge" style="margin-bottom:6px;">
+            <button type="submit" class="btn btn-sm btn-ghost">Rejudge</button>
+          </form>
+          <form method="post" action="/teacher/submissions/{{ s.id }}/override" style="display:flex;gap:4px;">
+            <input name="override_score" type="number" step="0.5" placeholder="Score" style="width:70px;margin:0;padding:4px;" required>
+            <input name="teacher_feedback" placeholder="Note" style="width:90px;margin:0;padding:4px;">
+            <button type="submit" class="btn btn-sm">Set</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

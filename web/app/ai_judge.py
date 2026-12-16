@@ -105,6 +105,44 @@ def _heuristic_mock_llm(payload: dict) -> dict:
     }
 
 
+def _effective_api_key() -> str:
+    return settings.AI_API_KEY or settings.GROQ_API_KEY
+
+
+def _effective_groq_model() -> str:
+    if not settings.AI_MODEL or settings.AI_MODEL.startswith("gemini"):
+        return "llama-3.3-70b-versatile"
+    return settings.AI_MODEL
+
+
+def _call_groq_api(prompt_text: str, temperature: float = 0.1) -> dict | list:
+    api_key = _effective_api_key()
+    model = _effective_groq_model()
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    body = {
+        "model": model,
+        "messages": [
+            {
+                "role": "system",
+                "content": "You are a strict JSON-only API. Respond with valid JSON only and no markdown fences.",
+            },
+            {"role": "user", "content": prompt_text},
+        ],
+        "temperature": temperature,
+        "response_format": {"type": "json_object"},
+    }
+    with httpx.Client(timeout=settings.AI_TIMEOUT_SECONDS) as client:
+        resp = client.post(url, headers=headers, json=body)
+        resp.raise_for_status()
+        data = resp.json()
+    text = data["choices"][0]["message"]["content"]
+    return json.loads(text)
+
+
 def _call_gemini_api(prompt_text: str) -> dict:
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
@@ -139,23 +177,29 @@ def evaluate_with_ai(
         try:
             if provider_fn is not None:
                 raw = provider_fn(payload)
+                model_name = settings.AI_MODEL
+            elif settings.AI_PROVIDER == "groq" and _effective_api_key():
+                raw = _call_groq_api(rendered, temperature=0.1)
+                model_name = _effective_groq_model()
             elif settings.AI_PROVIDER == "gemini" and settings.AI_API_KEY:
                 raw = _call_gemini_api(rendered)
+                model_name = settings.AI_MODEL
             else:
                 raw = _heuristic_mock_llm(payload)
+                model_name = "mock-heuristic"
 
             parsed = validate_ai_response(raw)
-            model_name = "mock-heuristic" if (provider_fn is None and settings.AI_PROVIDER != "gemini") else settings.AI_MODEL
             return "done", parsed, model_name
         except Exception:
             if attempt == 1:
-                return "unavailable", None, settings.AI_MODEL
+                model_name = _effective_groq_model() if settings.AI_PROVIDER == "groq" else settings.AI_MODEL
+                return "unavailable", None, model_name
     return "unavailable", None, settings.AI_MODEL
 
 
 def propose_edge_inputs(problem_title: str, statement: str, input_format: str, constraints: str) -> list[dict]:
     """Propose edge-case inputs (outputs are NEVER invented by AI; caller runs reference solution)."""
-    if settings.AI_PROVIDER == "gemini" and settings.AI_API_KEY:
+    if settings.AI_PROVIDER in ("groq", "gemini") and _effective_api_key():
         template = load_prompt(PROMPT_VERSION_TC)
         rendered = (
             template.replace("{{problem_title}}", problem_title)
@@ -164,22 +208,29 @@ def propose_edge_inputs(problem_title: str, statement: str, input_format: str, c
             .replace("{{constraints}}", constraints)
         )
         try:
-            url = (
-                f"https://generativelanguage.googleapis.com/v1beta/models/"
-                f"{settings.AI_MODEL}:generateContent?key={settings.AI_API_KEY}"
-            )
-            with httpx.Client(timeout=settings.AI_TIMEOUT_SECONDS) as client:
-                r = client.post(
-                    url,
-                    json={
-                        "contents": [{"parts": [{"text": rendered}]}],
-                        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
-                    },
+            if settings.AI_PROVIDER == "groq":
+                raw = _call_groq_api(
+                    rendered + '\nReturn a JSON object: {"cases": [{"input_data": "...", "explanation": "..."}]}.',
+                    temperature=0.2,
                 )
-                r.raise_for_status()
-                items = json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
-                if isinstance(items, list):
-                    return [{"input_data": str(x["input_data"]), "explanation": str(x.get("explanation", ""))} for x in items[:5]]
+                items = raw.get("cases") or raw.get("test_cases") or raw.get("items") if isinstance(raw, dict) else raw
+            else:
+                url = (
+                    f"https://generativelanguage.googleapis.com/v1beta/models/"
+                    f"{settings.AI_MODEL}:generateContent?key={settings.AI_API_KEY}"
+                )
+                with httpx.Client(timeout=settings.AI_TIMEOUT_SECONDS) as client:
+                    r = client.post(
+                        url,
+                        json={
+                            "contents": [{"parts": [{"text": rendered}]}],
+                            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
+                        },
+                    )
+                    r.raise_for_status()
+                    items = json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
+            if isinstance(items, list):
+                return [{"input_data": str(x["input_data"]), "explanation": str(x.get("explanation", ""))} for x in items[:5]]
         except Exception:
             pass
 

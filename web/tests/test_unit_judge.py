@@ -1,7 +1,11 @@
+import json
+import httpx
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.ai_judge import build_ai_judge_payload, evaluate_with_ai
+from app import ai_judge
+from app.ai_judge import build_ai_judge_payload, evaluate_with_ai, propose_edge_inputs
+from app.config import settings
 from app.email_service import (
     send_invitation_email,
     send_password_reset_email,
@@ -100,3 +104,73 @@ def test_email_service_with_fake_transport(db_session):
     assert send_verification_email(db_session, "fail@test.local", "Fail", "tok", transport=failing_transport) is False
     logs = db_session.query(EmailLog).all()
     assert any(l.status == "failed" and l.recipient == "fail@test.local" for l in logs)
+
+
+def test_groq_provider_judge_and_testcase_assistant(monkeypatch):
+    monkeypatch.setattr(settings, "AI_ENABLED", True)
+    monkeypatch.setattr(settings, "AI_PROVIDER", "groq")
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "gsk_test_fake_key")
+    monkeypatch.setattr(settings, "AI_API_KEY", "")
+    monkeypatch.setattr(settings, "AI_MODEL", "llama-3.3-70b-versatile")
+
+    class FakeResp:
+        def __init__(self, status_code, body):
+            self.status_code = status_code
+            self._body = body
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+                raise httpx.HTTPStatusError("rate limit", request=req, response=httpx.Response(self.status_code, request=req))
+
+        def json(self):
+            return self._body
+
+    # 1) Valid Groq JSON response
+    class OkClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            assert "api.groq.com" in url
+            assert headers["Authorization"] == "Bearer gsk_test_fake_key"
+            assert json["response_format"] == {"type": "json_object"}
+            if 'Return a JSON object: {"cases":' in json["messages"][1]["content"]:
+                content = '{"cases": [{"input_data": "0\\n", "explanation": "zero edge"}]}'
+            else:
+                content = (
+                    '{"assessment": "likely correct", "score": 96, "reasoning": "Optimal O(1) solution.", '
+                    '"detected_issues": [], "time_complexity": "O(1)", "space_complexity": "O(1)", '
+                    '"code_quality_notes": "Clean.", "confidence": 0.92, "hardcoded_or_cheating": false}'
+                )
+            return FakeResp(200, {"choices": [{"message": {"content": content}}]})
+
+    monkeypatch.setattr(ai_judge.httpx, "Client", OkClient)
+    payload = build_ai_judge_payload("Add", "a+b", "1<=a,b<=10", "", "python", "print(sum(map(int,input().split())))", "Accepted", 10, 10, "ok")
+    status, parsed, model_name = evaluate_with_ai(payload)
+    assert status == "done"
+    assert parsed is not None and parsed.score == 96
+    assert model_name == "llama-3.3-70b-versatile"
+
+    proposals = propose_edge_inputs("Add", "a+b", "two ints", "1<=a,b<=10")
+    assert len(proposals) == 1
+    assert proposals[0]["input_data"] == "0\n"
+
+    # 2) Rate limit (429) -> graceful unavailable fallback + deterministic edge-case fallback
+    class RateLimitClient(OkClient):
+        def post(self, url, headers=None, json=None):
+            return FakeResp(429, {"error": "rate_limit_exceeded"})
+
+    monkeypatch.setattr(ai_judge.httpx, "Client", RateLimitClient)
+    status_429, parsed_429, _ = evaluate_with_ai(payload)
+    assert status_429 == "unavailable"
+    assert parsed_429 is None
+
+    fallback_proposals = propose_edge_inputs("Add", "a+b", "two ints", "1<=a,b<=10")
+    assert len(fallback_proposals) == 3

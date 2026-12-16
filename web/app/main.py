@@ -1,10 +1,12 @@
+import csv
+import io
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
 import httpx
-from fastapi import Depends, FastAPI, Form, HTTPException, Request, status
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, status
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
@@ -306,6 +308,12 @@ def admin_dashboard(request: Request, admin: User = Depends(require_admin), db: 
     ps = db.get(PlatformSettings, 1)
     audits = db.scalars(select(AuditLog).order_by(AuditLog.id.desc()).limit(25)).all()
     emails = db.scalars(select(EmailLog).order_by(EmailLog.id.desc()).limit(15)).all()
+    runner_healthy = False
+    try:
+        r = httpx.get(f"{settings.RUNNER_URL}/health", timeout=2)
+        runner_healthy = r.status_code == 200
+    except Exception:
+        runner_healthy = False
     return templates.TemplateResponse(
         request,
         "admin.html",
@@ -314,6 +322,7 @@ def admin_dashboard(request: Request, admin: User = Depends(require_admin), db: 
             "users": users,
             "queue_counts": counts,
             "redis_depth": max(0, queue_depth()),
+            "runner_healthy": runner_healthy,
             "settings": ps,
             "audits": audits,
             "emails": emails,
@@ -350,6 +359,42 @@ def admin_create_user(
     db.refresh(u)
     _audit(db, admin.id, "create_user", f"user:{u.id}", {"role": role, "email": clean_email})
     send_invitation_email(db, u.email, u.full_name, u.role)
+    return _redirect("/admin")
+
+
+@app.post("/admin/users/import-csv")
+async def admin_import_users_csv(
+    csv_file: UploadFile = File(...),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    raw_bytes = await csv_file.read()
+    text_data = raw_bytes.decode("utf-8-sig", errors="replace")
+    reader = csv.DictReader(io.StringIO(text_data))
+    created_count = 0
+    for row in reader:
+        clean_email = (row.get("email") or "").strip().lower()
+        full_name = (row.get("full_name") or "").strip()
+        role = (row.get("role") or "student").strip().lower()
+        roll_number = (row.get("roll_number") or "").strip() or None
+        password = (row.get("password") or "DemoPass123!").strip()
+        if not clean_email or not full_name or role not in ("student", "teacher", "admin"):
+            continue
+        if db.scalar(select(User).where(User.email == clean_email)):
+            continue
+        u = User(
+            email=clean_email,
+            full_name=full_name,
+            roll_number=roll_number,
+            role=role,
+            password_hash=hash_password(password),
+            is_active=True,
+            is_verified=True,
+        )
+        db.add(u)
+        created_count += 1
+    db.commit()
+    _audit(db, admin.id, "import_users_csv", "users", {"created_count": created_count})
     return _redirect("/admin")
 
 
@@ -579,6 +624,40 @@ def teacher_release_results(test_id: int, teacher: User = Depends(require_teache
     for st in enrolled:
         send_results_released_email(db, st.email, st.full_name, et.title)
     return _redirect("/teacher")
+
+
+@app.get("/teacher/tests/{test_id}/export-csv")
+def teacher_export_test_csv(test_id: int, teacher: User = Depends(require_teacher), db: Session = Depends(get_db)):
+    et = db.get(ExamTest, test_id)
+    if not et:
+        raise HTTPException(status_code=404, detail="Test not found")
+    subs = db.scalars(
+        select(Submission).where(Submission.test_id == test_id).order_by(Submission.student_id, Submission.id.desc())
+    ).all()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["submission_id", "student_id", "student_name", "student_email", "problem_id", "language", "verdict", "passed", "total", "final_score", "ai_score", "flagged"])
+    for s in subs:
+        writer.writerow([
+            s.id,
+            s.student_id,
+            s.student.full_name if s.student else "",
+            s.student.email if s.student else "",
+            s.problem_id,
+            s.language,
+            s.verdict,
+            s.passed_count,
+            s.total_count,
+            s.final_score,
+            s.ai_score if s.ai_score is not None else "",
+            s.flagged_for_review,
+        ])
+    _audit(db, teacher.id, "export_test_csv", f"test:{et.id}")
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="test_{test_id}_results.csv"'},
+    )
 
 
 @app.post("/teacher/submissions/{submission_id}/rejudge")

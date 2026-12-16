@@ -31,7 +31,8 @@ class Settings(BaseSettings):
     AI_ENABLED: bool = True
     AI_PROVIDER: str = "mock"
     AI_API_KEY: str = ""
-    AI_MODEL: str = "gemini-2.5-flash"
+    GROQ_API_KEY: str = ""
+    AI_MODEL: str = "llama-3.3-70b-versatile"
     AI_TIMEOUT_SECONDS: int = 15
 
 

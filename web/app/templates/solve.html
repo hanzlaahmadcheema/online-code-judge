@@ -15,7 +15,7 @@
   <div class="card">
     <h2>{{ problem.title }}</h2>
     <p><span class="badge badge-ok">{{ problem.difficulty }}</span> · Time: {{ problem.time_limit_ms }}ms · Memory: {{ problem.memory_limit_mb }}MB · Marks: {{ problem.marks }}</p>
-    <p>{{ problem.statement }}</p>
+    <div id="problem-statement-md">{{ problem.statement }}</div>
     <h4>Input Format</h4><p>{{ problem.input_format }}</p>
     <h4>Output Format</h4><p>{{ problem.output_format }}</p>
     <h4>Constraints</h4><p><code>{{ problem.constraints }}</code></p>
@@ -65,57 +65,97 @@
   </div>
 </div>
 
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/lib/codemirror.min.css">
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/lib/codemirror.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/mode/python/python.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/mode/clike/clike.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script>
 const starters = {{ problem.starter_code | tojson }};
 const drafts = {{ drafts | tojson }};
 const testId = {{ exam.id }};
 const problemId = {{ problem.id }};
 let remaining = {{ remaining_sec }};
+let autoSubmitted = false;
+
+const stmtEl = document.getElementById('problem-statement-md');
+if (window.marked && stmtEl) {
+  stmtEl.innerHTML = window.marked.parse(stmtEl.textContent || '');
+}
 
 const langEl = document.getElementById('lang');
 const editorEl = document.getElementById('editor');
 const outEl = document.getElementById('output-box');
 const saveEl = document.getElementById('autosave-status');
 
+const cmModes = { python: 'python', c: 'text/x-csrc', cpp: 'text/x-c++src', java: 'text/x-java' };
+let cm = null;
+if (window.CodeMirror) {
+  cm = CodeMirror.fromTextArea(editorEl, {
+    lineNumbers: true,
+    mode: cmModes[langEl.value] || 'python',
+    indentUnit: 4,
+    tabSize: 4,
+  });
+}
+
+function getCode() {
+  return cm ? cm.getValue() : editorEl.value;
+}
+
+function setCode(val) {
+  if (cm) cm.setValue(val);
+  else editorEl.value = val;
+}
+
 function loadCodeForLang() {
   const l = langEl.value;
-  editorEl.value = drafts[l] !== undefined ? drafts[l] : (starters[l] || '');
+  if (cm) cm.setOption('mode', cmModes[l] || 'python');
+  setCode(drafts[l] !== undefined ? drafts[l] : (starters[l] || ''));
 }
 langEl.addEventListener('change', loadCodeForLang);
 loadCodeForLang();
 
-// Countdown timer
+// Countdown timer + auto-submit on expiry
 const timerEl = document.getElementById('timer');
 function tick() {
   const m = Math.floor(remaining / 60);
   const s = remaining % 60;
   timerEl.textContent = String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
-  if (remaining > 0) remaining--;
+  if (remaining > 0) {
+    remaining--;
+  } else if (!autoSubmitted) {
+    autoSubmitted = true;
+    document.getElementById('submit-btn').click();
+  }
 }
 tick();
 setInterval(tick, 1000);
 
 // Autosave
 let saveTimer = null;
-editorEl.addEventListener('input', () => {
-  drafts[langEl.value] = editorEl.value;
+function handleCodeChange() {
+  const code = getCode();
+  drafts[langEl.value] = code;
   clearTimeout(saveTimer);
   saveEl.textContent = 'Saving...';
   saveTimer = setTimeout(async () => {
     await fetch('/api/student/draft', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ test_id: testId, problem_id: problemId, language: langEl.value, source_code: editorEl.value })
+      body: JSON.stringify({ test_id: testId, problem_id: problemId, language: langEl.value, source_code: code })
     });
     saveEl.textContent = 'Saved';
   }, 600);
-});
+}
+if (cm) cm.on('change', handleCodeChange);
+else editorEl.addEventListener('input', handleCodeChange);
 
 document.getElementById('run-btn').addEventListener('click', async () => {
   outEl.style.display = 'block';
   outEl.innerHTML = 'Running public test cases...';
   const r = await fetch('/api/student/run', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ test_id: testId, problem_id: problemId, language: langEl.value, source_code: editorEl.value })
+    body: JSON.stringify({ test_id: testId, problem_id: problemId, language: langEl.value, source_code: getCode() })
   });
   const data = await r.json();
   outEl.innerHTML = '<h4>Public Run Results</h4>' + data.results.map(c =>
@@ -128,7 +168,7 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
   outEl.innerHTML = 'Submitting to judge queue...';
   const r = await fetch('/api/student/submit', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ test_id: testId, problem_id: problemId, language: langEl.value, source_code: editorEl.value })
+    body: JSON.stringify({ test_id: testId, problem_id: problemId, language: langEl.value, source_code: getCode() })
   });
   const data = await r.json();
   const subId = data.submission_id;

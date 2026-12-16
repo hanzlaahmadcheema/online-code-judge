@@ -27,6 +27,10 @@ jobs:
           cd web
           pytest --cov=app --cov-report=term-missing --cov-fail-under=70
 
+      - name: Run AI Judge fairness & schema smoke step
+        run: |
+          python3 scripts/fairness_eval.py
+
       - name: Build Docker images
         run: |
           cp .env.example .env

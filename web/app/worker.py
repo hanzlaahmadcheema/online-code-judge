@@ -1,5 +1,7 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import logging
+import threading
 import time
 
 import httpx
@@ -79,19 +81,43 @@ def judge_submission(db: Session, submission_id: int) -> Submission | None:
     case_weights: list[float] = []
     public_lines: list[str] = []
 
-    for tc in cases:
-        try:
-            res = run_against_runner(
-                language=sub.language,
-                source_code=sub.source_code,
-                stdin_data=tc.input_data,
-                time_limit_ms=problem.time_limit_ms,
-                memory_limit_mb=problem.memory_limit_mb,
-            )
-        except Exception as exc:
-            logger.error("Runner error on submission %s tc %s: %s", sub.id, tc.id, exc)
-            res = {"verdict": "Internal Error", "stdout": "", "stderr": str(exc), "duration_ms": 0}
+    if not problem.stop_on_first_failure and len(cases) > 1:
+        def _exec_case(tc):
+            try:
+                return tc, run_against_runner(
+                    language=sub.language,
+                    source_code=sub.source_code,
+                    stdin_data=tc.input_data,
+                    time_limit_ms=problem.time_limit_ms,
+                    memory_limit_mb=problem.memory_limit_mb,
+                )
+            except Exception as exc:
+                logger.error("Runner error on submission %s tc %s: %s", sub.id, tc.id, exc)
+                return tc, {"verdict": "Internal Error", "stdout": "", "stderr": str(exc), "duration_ms": 0}
 
+        with ThreadPoolExecutor(max_workers=min(2, len(cases))) as tc_pool:
+            raw_results = list(tc_pool.map(_exec_case, cases))
+    else:
+        raw_results = []
+        for tc in cases:
+            try:
+                res = run_against_runner(
+                    language=sub.language,
+                    source_code=sub.source_code,
+                    stdin_data=tc.input_data,
+                    time_limit_ms=problem.time_limit_ms,
+                    memory_limit_mb=problem.memory_limit_mb,
+                )
+            except Exception as exc:
+                logger.error("Runner error on submission %s tc %s: %s", sub.id, tc.id, exc)
+                res = {"verdict": "Internal Error", "stdout": "", "stderr": str(exc), "duration_ms": 0}
+            raw_results.append((tc, res))
+            if problem.stop_on_first_failure and res["verdict"] != "OK":
+                break
+            if res["verdict"] == "Compilation Error":
+                break
+
+    for tc, res in raw_results:
         if res["verdict"] == "OK":
             matched = outputs_match(res["stdout"], tc.expected_output)
             tc_verdict = "Accepted" if matched else "Wrong Answer"
@@ -118,11 +144,6 @@ def judge_submission(db: Session, submission_id: int) -> Submission | None:
                 stderr=(res.get("stderr", "")[:1000] if tc.is_public or tc_verdict == "Compilation Error" else ""),
             )
         )
-
-        if problem.stop_on_first_failure and not passed:
-            break
-        if tc_verdict == "Compilation Error":
-            break
 
     overall_verdict = aggregate_verdict(case_verdicts)
     scoring_mode = "partial"
@@ -184,19 +205,29 @@ def recover_pending_jobs(db: Session) -> None:
         judge_submission(db, sid)
 
 
-def main() -> None:
-    logger.info("Worker started; polling queue...")
+def _worker_loop(worker_idx: int) -> None:
+    logger.info("Worker thread %s started; polling queue...", worker_idx)
     while True:
         try:
             sid = dequeue_submission(timeout=2)
             with SessionLocal() as db:
                 if sid is not None:
                     judge_submission(db, sid)
-                else:
+                elif worker_idx == 0:
                     recover_pending_jobs(db)
         except Exception as exc:
-            logger.exception("Worker loop error: %s", exc)
+            logger.exception("Worker thread %s error: %s", worker_idx, exc)
             time.sleep(2)
+
+
+def main() -> None:
+    concurrency = max(1, settings.WORKER_CONCURRENCY)
+    logger.info("Starting %s worker thread(s)...", concurrency)
+    threads = [threading.Thread(target=_worker_loop, args=(i,), daemon=True) for i in range(concurrency)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
 
 
 if __name__ == "__main__":

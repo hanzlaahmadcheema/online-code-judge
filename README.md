@@ -54,3 +54,15 @@ Containerized Online Code Judge Platform built for **AI-Driven Software Developm
 - Every student run executes in a fresh disposable container (`--network=none`, `--read-only`, `--tmpfs /sandbox:rw,exec,nosuid,size=64m`, `--user 65534:65534`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--pids-limit=32`, `--memory`, `--cpus=1.0`).
 - `web` and `worker` have **zero** access to `/var/run/docker.sock`; only the isolated `runner` service controls sandbox containers.
 - Hidden test inputs and expected outputs never enter the sandbox or any student API response.
+
+## AI Provider (Groq API / Mock / Gemini)
+- Configure `AI_PROVIDER=groq` and `GROQ_API_KEY=<your_key>` in `.env` (with `AI_MODEL=llama-3.3-70b-versatile`) to enable live Groq AI Judge and Test Case Assistant calls.
+- Leave `AI_PROVIDER=mock` for offline deterministic evaluation and CI tests.
+
+## PBL Reports & Verification Scripts
+- [Responsible AI & Security Report](docs/RESPONSIBLE_AI_AND_SECURITY_REPORT.md)
+- [AI Usage Log](docs/AI_USAGE_LOG.md)
+- [Test Case Document](docs/TEST_CASE_DOCUMENT.md)
+- `scripts/load_sim.py` (virtual-user concurrency & Mailpit verification)
+- `scripts/fairness_eval.py` (AI Judge fairness check across languages & styles)
+- `scripts/zap_scan.sh` (OWASP ZAP baseline scan)

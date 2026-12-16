@@ -57,11 +57,14 @@
           <td><code>{{ t.access_code }}</code></td>
           <td><span class="badge {{ 'badge-ok' if t.results_released else 'badge-warn' }}">{{ 'Released' if t.results_released else 'Pending' }}</span></td>
           <td>
-            {% if not t.results_released %}
-            <form method="post" action="/teacher/tests/{{ t.id }}/release" style="margin:0;">
-              <button type="submit" class="btn btn-sm btn-ok">Release Results</button>
-            </form>
-            {% endif %}
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              {% if not t.results_released %}
+              <form method="post" action="/teacher/tests/{{ t.id }}/release" style="margin:0;">
+                <button type="submit" class="btn btn-sm btn-ok">Release Results</button>
+              </form>
+              {% endif %}
+              <a class="btn btn-sm btn-ghost" href="/teacher/tests/{{ t.id }}/export-csv">Export CSV</a>
+            </div>
           </td>
         </tr>
         {% endfor %}
